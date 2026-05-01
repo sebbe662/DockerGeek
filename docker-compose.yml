@@ -1,0 +1,14 @@
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - canoe-data:/app/data
+    environment:
+      - SECRET_KEY=byt-ut-detta-till-ett-hemligt-nyckelord
+      - DATABASE_PATH=/app/data/bookings.db
+    restart: unless-stopped
+
+volumes:
+  canoe-data:

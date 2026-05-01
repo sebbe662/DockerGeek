@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Admin – Oxelösunds Kanotklubb{% endblock %}
+
+{% block content %}
+<div class="admin-page">
+  <h1 class="page-title">Administration</h1>
+
+  <div class="admin-grid">
+
+    <!-- ── Canoes ─────────────────────────────────────────── -->
+    <section class="admin-card">
+      <h2 class="admin-card-title">Kanoter</h2>
+
+      <ul class="item-list" id="canoe-list">
+        {% for c in canoes %}
+        <li class="item-row" id="canoe-{{ c.id }}">
+          <span class="item-dot" style="background:{{ c.color }}"></span>
+          <span class="item-name">{{ c.name }}</span>
+          {% if c.description %}
+          <span class="item-desc">{{ c.description }}</span>
+          {% endif %}
+          <button class="btn btn-sm btn-danger"
+                  onclick="deleteCanoe({{ c.id }}, this)">Ta bort</button>
+        </li>
+        {% else %}
+        <li class="empty-state" id="canoe-empty">Inga kanoter tillagda.</li>
+        {% endfor %}
+      </ul>
+
+      <form class="add-form" id="add-canoe-form">
+        <h3 class="form-subtitle">Lägg till kanot</h3>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="canoe-name">Namn</label>
+            <input type="text" id="canoe-name" placeholder="t.ex. Kanot 4" required />
+          </div>
+          <div class="form-group">
+            <label for="canoe-desc">Beskrivning</label>
+            <input type="text" id="canoe-desc" placeholder="Valfri beskrivning" />
+          </div>
+          <div class="form-group form-group-color">
+            <label for="canoe-color">Färg</label>
+            <input type="color" id="canoe-color" value="#005B9A" />
+          </div>
+        </div>
+        <p class="form-error hidden" id="canoe-error"></p>
+        <button type="submit" class="btn btn-primary">Lägg till</button>
+      </form>
+    </section>
+
+    <!-- ── Users ──────────────────────────────────────────── -->
+    <section class="admin-card">
+      <h2 class="admin-card-title">Användare</h2>
+
+      <ul class="item-list" id="user-list">
+        {% for u in users %}
+        <li class="item-row" id="user-{{ u.id }}">
+          <span class="item-name">{{ u.username }}</span>
+          {% if u.is_admin %}
+          <span class="badge badge-admin">Admin</span>
+          {% endif %}
+          <button class="btn btn-sm btn-danger"
+                  onclick="deleteUser({{ u.id }}, this)">Ta bort</button>
+        </li>
+        {% else %}
+        <li class="empty-state">Inga användare.</li>
+        {% endfor %}
+      </ul>
+
+      <form class="add-form" id="add-user-form">
+        <h3 class="form-subtitle">Lägg till användare</h3>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="user-name">Användarnamn</label>
+            <input type="text" id="user-name" placeholder="användarnamn" required />
+          </div>
+          <div class="form-group">
+            <label for="user-pass">Lösenord</label>
+            <input type="password" id="user-pass" placeholder="lösenord" required />
+          </div>
+          <div class="form-group form-group-check">
+            <label class="checkbox-label">
+              <input type="checkbox" id="user-admin" />
+              Admin
+            </label>
+          </div>
+        </div>
+        <p class="form-error hidden" id="user-error"></p>
+        <button type="submit" class="btn btn-primary">Lägg till</button>
+      </form>
+    </section>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+// ── Canoes ─────────────────────────────────────────────────────────────────
+
+document.getElementById("add-canoe-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = document.getElementById("canoe-name").value.trim();
+  const description = document.getElementById("canoe-desc").value.trim();
+  const color = document.getElementById("canoe-color").value;
+  const errEl = document.getElementById("canoe-error");
+  errEl.classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/canoes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, description, color })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    // Add row to list
+    const list = document.getElementById("canoe-list");
+    document.getElementById("canoe-empty")?.remove();
+    const li = document.createElement("li");
+    li.className = "item-row";
+    li.id = `canoe-${data.id}`;
+    li.innerHTML = `
+      <span class="item-dot" style="background:${escHtml(color)}"></span>
+      <span class="item-name">${escHtml(name)}</span>
+      ${description ? `<span class="item-desc">${escHtml(description)}</span>` : ""}
+      <button class="btn btn-sm btn-danger" onclick="deleteCanoe(${data.id}, this)">Ta bort</button>`;
+    list.appendChild(li);
+    e.target.reset();
+    document.getElementById("canoe-color").value = "#005B9A";
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove("hidden");
+  }
+});
+
+async function deleteCanoe(id, btn) {
+  if (!confirm("Ta bort kanoten? Alla bokningar för kanoten tas också bort.")) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/canoes/${id}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    document.getElementById(`canoe-${id}`)?.remove();
+  } catch (err) {
+    alert(err.message);
+    btn.disabled = false;
+  }
+}
+
+// ── Users ──────────────────────────────────────────────────────────────────
+
+document.getElementById("add-user-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const username = document.getElementById("user-name").value.trim();
+  const password = document.getElementById("user-pass").value;
+  const is_admin = document.getElementById("user-admin").checked;
+  const errEl = document.getElementById("user-error");
+  errEl.classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, is_admin })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    const list = document.getElementById("user-list");
+    const li = document.createElement("li");
+    li.className = "item-row";
+    li.id = `user-${data.id}`;
+    li.innerHTML = `
+      <span class="item-name">${escHtml(username)}</span>
+      ${is_admin ? '<span class="badge badge-admin">Admin</span>' : ""}
+      <button class="btn btn-sm btn-danger" onclick="deleteUser(${data.id}, this)">Ta bort</button>`;
+    list.appendChild(li);
+    e.target.reset();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove("hidden");
+  }
+});
+
+async function deleteUser(id, btn) {
+  if (!confirm("Ta bort användaren? Alla deras bokningar tas också bort.")) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/users/${id}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    document.getElementById(`user-${id}`)?.remove();
+  } catch (err) {
+    alert(err.message);
+    btn.disabled = false;
+  }
+}
+</script>
+{% endblock %}

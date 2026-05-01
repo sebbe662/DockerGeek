@@ -1,0 +1,270 @@
+{% extends "base.html" %}
+{% block title %}Kalender – Oxelösunds Kanotklubb{% endblock %}
+
+{% block content %}
+<div class="calendar-page">
+  <div class="calendar-header-bar">
+    <button class="btn btn-icon" id="prev-month" aria-label="Föregående månad">&#8249;</button>
+    <h2 id="month-label" class="month-label"></h2>
+    <button class="btn btn-icon" id="next-month" aria-label="Nästa månad">&#8250;</button>
+  </div>
+
+  <div class="legend" id="canoe-legend"></div>
+
+  <div class="calendar-grid-header">
+    <span>Mån</span><span>Tis</span><span>Ons</span>
+    <span>Tor</span><span>Fre</span><span>Lör</span><span>Sön</span>
+  </div>
+  <div class="calendar-grid" id="calendar-grid"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CURRENT_USER = "{{ session.get('username') | e }}";
+const IS_ADMIN = {{ 'true' if session.get('is_admin') else 'false' }};
+
+const SWEDISH_MONTHS = [
+  "Januari","Februari","Mars","April","Maj","Juni",
+  "Juli","Augusti","September","Oktober","November","December"
+];
+
+let viewYear = new Date().getFullYear();
+let viewMonth = new Date().getMonth() + 1; // 1-based
+let allBookings = [];
+let allCanoes = [];
+
+// ── Fetch helpers ──────────────────────────────────────────────────────────
+
+async function fetchCanoes() {
+  const res = await fetch("/api/canoes");
+  allCanoes = await res.json();
+}
+
+async function fetchBookings() {
+  const res = await fetch(`/api/bookings?year=${viewYear}&month=${viewMonth}`);
+  allBookings = await res.json();
+}
+
+async function createBooking(canoeId, dateStr) {
+  const res = await fetch("/api/bookings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ canoe_id: canoeId, date: dateStr })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Okänt fel");
+}
+
+async function deleteBooking(bookingId) {
+  const res = await fetch(`/api/bookings/${bookingId}`, { method: "DELETE" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Okänt fel");
+}
+
+// ── Legend ─────────────────────────────────────────────────────────────────
+
+function renderLegend() {
+  const el = document.getElementById("canoe-legend");
+  el.innerHTML = allCanoes.map(c =>
+    `<span class="legend-item">
+      <span class="legend-dot" style="background:${c.color}"></span>
+      ${escHtml(c.name)}
+    </span>`
+  ).join("");
+}
+
+// ── Calendar grid ──────────────────────────────────────────────────────────
+
+function renderCalendar() {
+  document.getElementById("month-label").textContent =
+    `${SWEDISH_MONTHS[viewMonth - 1]} ${viewYear}`;
+
+  const grid = document.getElementById("calendar-grid");
+  grid.innerHTML = "";
+
+  const firstDay = new Date(viewYear, viewMonth - 1, 1);
+  // Monday=0 offset
+  let startOffset = firstDay.getDay() - 1;
+  if (startOffset < 0) startOffset = 6;
+
+  const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+  const today = toDateStr(new Date());
+
+  // Empty cells before first day
+  for (let i = 0; i < startOffset; i++) {
+    const blank = document.createElement("div");
+    blank.className = "cal-cell empty";
+    grid.appendChild(blank);
+  }
+
+  // Day cells
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${viewYear}-${String(viewMonth).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    const bookingsForDay = allBookings.filter(b => b.booking_date === dateStr);
+    const isPast = dateStr < today;
+
+    const cell = document.createElement("div");
+    cell.className = "cal-cell" + (dateStr === today ? " today" : "") + (isPast ? " past" : "");
+
+    const dayNum = document.createElement("span");
+    dayNum.className = "day-num";
+    dayNum.textContent = d;
+    cell.appendChild(dayNum);
+
+    // Booking chips
+    const chips = document.createElement("div");
+    chips.className = "booking-chips";
+    bookingsForDay.forEach(b => {
+      const chip = document.createElement("span");
+      chip.className = "booking-chip";
+      chip.style.backgroundColor = b.canoe_color;
+      chip.title = `${b.canoe_name} – ${b.username}`;
+      chip.textContent = b.canoe_name.replace("Kanot ", "K");
+      chips.appendChild(chip);
+    });
+    cell.appendChild(chips);
+
+    if (!isPast) {
+      cell.addEventListener("click", () => openDayModal(dateStr, bookingsForDay));
+      cell.style.cursor = "pointer";
+    }
+
+    grid.appendChild(cell);
+  }
+}
+
+// ── Modal ──────────────────────────────────────────────────────────────────
+
+function openDayModal(dateStr, bookingsForDay) {
+  const [y, m, d] = dateStr.split("-");
+  const title = `${parseInt(d)} ${SWEDISH_MONTHS[parseInt(m) - 1]} ${y}`;
+
+  const bookedCanoeIds = new Set(bookingsForDay.map(b => b.canoe_id));
+  const availableCanoes = allCanoes.filter(c => !bookedCanoeIds.has(c.id));
+
+  let html = `<h3 class="modal-title">${escHtml(title)}</h3>`;
+
+  // Existing bookings
+  if (bookingsForDay.length > 0) {
+    html += `<div class="modal-section-label">Bokningar</div>`;
+    html += `<ul class="booking-list">`;
+    bookingsForDay.forEach(b => {
+      const canDelete = IS_ADMIN || b.username === CURRENT_USER;
+      html += `<li class="booking-list-item">
+        <span class="chip-dot" style="background:${b.canoe_color}"></span>
+        <span>${escHtml(b.canoe_name)}</span>
+        <span class="booking-user">– ${escHtml(b.username)}</span>
+        ${canDelete
+          ? `<button class="btn btn-sm btn-danger" data-delete="${b.id}">Ta bort</button>`
+          : ""}
+      </li>`;
+    });
+    html += `</ul>`;
+  }
+
+  // Book a canoe
+  if (availableCanoes.length > 0) {
+    html += `<div class="modal-section-label">Boka kanot</div>`;
+    html += `<div class="canoe-options">`;
+    availableCanoes.forEach(c => {
+      html += `<button class="btn btn-canoe" data-book="${c.id}" style="border-left:4px solid ${c.color}">
+        <strong>${escHtml(c.name)}</strong>
+        ${c.description ? `<small>${escHtml(c.description)}</small>` : ""}
+      </button>`;
+    });
+    html += `</div>`;
+  } else if (bookingsForDay.length === allCanoes.length) {
+    html += `<p class="all-booked">Alla kanoter är bokade denna dag.</p>`;
+  }
+
+  const content = document.getElementById("modal-content");
+  content.innerHTML = html;
+
+  // Delete handlers
+  content.querySelectorAll("[data-delete]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const id = parseInt(btn.dataset.delete);
+      btn.disabled = true;
+      btn.textContent = "…";
+      try {
+        await deleteBooking(id);
+        await reload();
+        closeModal();
+      } catch (e) {
+        showError(btn, e.message);
+      }
+    });
+  });
+
+  // Book handlers
+  content.querySelectorAll("[data-book]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const canoeId = parseInt(btn.dataset.book);
+      btn.disabled = true;
+      btn.style.opacity = "0.6";
+      try {
+        await createBooking(canoeId, dateStr);
+        await reload();
+        closeModal();
+      } catch (e) {
+        showError(btn, e.message);
+      }
+    });
+  });
+
+  document.getElementById("modal-overlay").classList.remove("hidden");
+}
+
+function closeModal() {
+  document.getElementById("modal-overlay").classList.add("hidden");
+  document.getElementById("modal-content").innerHTML = "";
+}
+
+function showError(nearEl, msg) {
+  const err = document.createElement("p");
+  err.className = "inline-error";
+  err.textContent = msg;
+  nearEl.parentNode.insertBefore(err, nearEl.nextSibling);
+}
+
+// ── Nav ────────────────────────────────────────────────────────────────────
+
+document.getElementById("prev-month").addEventListener("click", () => {
+  viewMonth--;
+  if (viewMonth < 1) { viewMonth = 12; viewYear--; }
+  reload();
+});
+
+document.getElementById("next-month").addEventListener("click", () => {
+  viewMonth++;
+  if (viewMonth > 12) { viewMonth = 1; viewYear++; }
+  reload();
+});
+
+document.getElementById("modal-close").addEventListener("click", closeModal);
+document.getElementById("modal-overlay").addEventListener("click", e => {
+  if (e.target === document.getElementById("modal-overlay")) closeModal();
+});
+
+// ── Utils ──────────────────────────────────────────────────────────────────
+
+function toDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+async function reload() {
+  await Promise.all([fetchCanoes(), fetchBookings()]);
+  renderLegend();
+  renderCalendar();
+}
+
+reload();
+</script>
+{% endblock %}

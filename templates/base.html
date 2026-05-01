@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Oxelösunds Kanotklubb{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="logo-area">
+        <div class="logo-icon" aria-hidden="true">
+          <span class="paddle yellow"></span>
+          <span class="paddle white"></span>
+          <span class="paddle red"></span>
+        </div>
+        <div class="logo-text">
+          <span class="logo-line1">OXELÖSUNDS</span>
+          <span class="logo-line2">KANOTKLUBB</span>
+        </div>
+      </div>
+      {% if session.get('user_id') %}
+      <nav class="site-nav">
+        <a href="{{ url_for('calendar') }}" class="nav-link {% if request.endpoint == 'calendar' %}active{% endif %}">Kalender</a>
+        {% if session.get('is_admin') %}
+        <a href="{{ url_for('admin') }}" class="nav-link {% if request.endpoint == 'admin' %}active{% endif %}">Admin</a>
+        {% endif %}
+        <span class="nav-user">{{ session.get('username') }}</span>
+        <a href="{{ url_for('logout') }}" class="nav-link logout">Logga ut</a>
+      </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="main-content">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Modal backdrop -->
+  <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" id="modal-box">
+      <button class="modal-close" id="modal-close" aria-label="Stäng">&times;</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>
